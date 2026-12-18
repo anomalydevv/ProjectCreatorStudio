@@ -1,6 +1,7 @@
 # Build outputs
 build/
 cmake-build-*/
+release/
 out/
 bin/
 cmake_install.cmake

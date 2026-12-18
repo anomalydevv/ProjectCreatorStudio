@@ -698,3 +698,31 @@ bool platform_open_in_vscode(const char *path_utf8, char *err, size_t err_size) 
     CloseHandle(pi.hProcess);
     return true;
 }
+
+/* ------------------------------------------------------------------------- */
+/* Embedded font resources                                                   */
+/* ------------------------------------------------------------------------- */
+
+const unsigned char *platform_font_resource(int resource_id, size_t *out_size) {
+    const wchar_t *name = NULL;
+    switch (resource_id) {
+        case PLATFORM_FONT_SANS_REGULAR: name = L"FONT_SANS_REGULAR"; break;
+        case PLATFORM_FONT_SANS_MEDIUM: name = L"FONT_SANS_MEDIUM"; break;
+        case PLATFORM_FONT_SANS_SEMIBOLD: name = L"FONT_SANS_SEMIBOLD"; break;
+        case PLATFORM_FONT_MONO_REGULAR: name = L"FONT_MONO_REGULAR"; break;
+        case PLATFORM_FONT_MONO_MEDIUM: name = L"FONT_MONO_MEDIUM"; break;
+        case PLATFORM_FONT_MONO_SEMIBOLD: name = L"FONT_MONO_SEMIBOLD"; break;
+        default: return NULL;
+    }
+
+    HRSRC resource = FindResourceW(NULL, name, (LPCWSTR)RT_RCDATA);
+    if (resource == NULL) return NULL;
+    DWORD size = SizeofResource(NULL, resource);
+    if (size == 0) return NULL;
+    HGLOBAL handle = LoadResource(NULL, resource);
+    if (handle == NULL) return NULL;
+    const void *data = LockResource(handle);
+    if (data == NULL) return NULL;
+    if (out_size != NULL) *out_size = (size_t)size;
+    return (const unsigned char *)data;
+}

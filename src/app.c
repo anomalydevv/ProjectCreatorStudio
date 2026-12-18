@@ -17,9 +17,21 @@
 #define INPUT_MAX 768
 #define TOAST_TEXT_MAX 768
 
-#define MAIN_LEFT_W 348.0f
-#define DETAIL_LEFT_W 340.0f
+/* Layout grid: drafting-paper rails, hairline rules and flat table lists. */
+#define OUTER_MARGIN 32.0f
+#define BODY_Y 88.0f
+#define BOTTOM_MARGIN 28.0f
+#define LIST_HEADER_H 72.0f
+#define FOOTER_H 38.0f
+#define TOP_INSET 12.0f
+#define MAIN_LEFT_W 320.0f
+#define DETAIL_LEFT_W 332.0f
 #define COLUMN_GAP 24.0f
+#define MAIN_ROW_H 76.0f
+#define PROJECT_ROW_H 64.0f
+#define SELECTED_CARD_H 196.0f
+#define CARD_GAP 18.0f
+#define PANEL_RADIUS 10.0f
 
 /* ------------------------------------------------------------------------- */
 /* State                                                                     */
@@ -68,7 +80,6 @@ typedef struct App {
     char input[INPUT_MAX];
     bool input_focused;
     char input_error[TOAST_TEXT_MAX];
-    float caret_blink;
 
     int last_click_index;
     double last_click_time;
@@ -86,7 +97,7 @@ typedef struct BaseMetrics {
 typedef struct MainLayout {
     BaseMetrics base;
     Rectangle left;
-    Rectangle right;
+    Rectangle right_panel;
     Rectangle list;
 } MainLayout;
 
@@ -94,7 +105,7 @@ typedef struct DetailLayout {
     BaseMetrics base;
     Rectangle selected_card;
     Rectangle create_card;
-    Rectangle right_card;
+    Rectangle right_panel;
     Rectangle project_list;
     Rectangle input_rect;
     Rectangle create_btn;
@@ -134,12 +145,21 @@ static void toast_showf(App *app, ToastKind kind, const char *fmt, ...) {
     app->toast.timer = app->toast.duration;
 }
 
-static Color toast_color(ToastKind kind) {
+static const char *toast_label(ToastKind kind) {
     switch (kind) {
-        case TOAST_SUCCESS: return THEME.success;
-        case TOAST_ERROR: return THEME.danger;
+        case TOAST_SUCCESS: return "TAMAM";
+        case TOAST_ERROR: return "HATA";
         case TOAST_INFO:
-        default: return THEME.accent_light;
+        default: return "BİLGİ";
+    }
+}
+
+static Color toast_accent(ToastKind kind) {
+    switch (kind) {
+        case TOAST_SUCCESS: return THEME.green_bright;
+        case TOAST_ERROR: return THEME.red_bright;
+        case TOAST_INFO:
+        default: return THEME.orange_hover;
     }
 }
 
@@ -196,17 +216,16 @@ static BaseMetrics compute_base_metrics(void) {
     BaseMetrics b;
     float w = (float)GetScreenWidth();
     float h = (float)GetScreenHeight();
-    float margin = 36.0f;
-    float content = w - margin * 2.0f;
+    float content = w - OUTER_MARGIN * 2.0f;
     if (content > 1360.0f) {
         content = 1360.0f;
         b.x0 = (w - content) * 0.5f;
     } else {
-        b.x0 = margin;
+        b.x0 = OUTER_MARGIN;
     }
     b.cw = content;
-    b.body_y = 120.0f;
-    b.body_h = h - b.body_y - 32.0f;
+    b.body_y = BODY_Y;
+    b.body_h = h - BODY_Y - BOTTOM_MARGIN;
     return b;
 }
 
@@ -214,11 +233,13 @@ static MainLayout compute_main_layout(void) {
     MainLayout l;
     memset(&l, 0, sizeof(l));
     l.base = compute_base_metrics();
+    float right_x = l.base.x0 + MAIN_LEFT_W + COLUMN_GAP;
+    float right_w = l.base.cw - MAIN_LEFT_W - COLUMN_GAP;
     l.left = (Rectangle){l.base.x0, l.base.body_y, MAIN_LEFT_W, l.base.body_h};
-    l.right = (Rectangle){l.base.x0 + MAIN_LEFT_W + COLUMN_GAP, l.base.body_y,
-                          l.base.cw - MAIN_LEFT_W - COLUMN_GAP, l.base.body_h};
-    l.list = (Rectangle){l.right.x + 26.0f, l.right.y + 98.0f, l.right.width - 52.0f - 8.0f,
-                         l.right.height - 98.0f - 22.0f};
+    l.right_panel = (Rectangle){right_x, l.base.body_y + LIST_HEADER_H, right_w,
+                                l.base.body_h - LIST_HEADER_H};
+    l.list = (Rectangle){l.right_panel.x + 2.0f, l.right_panel.y + TOP_INSET,
+                         l.right_panel.width - 4.0f, l.right_panel.height - TOP_INSET - FOOTER_H};
     return l;
 }
 
@@ -231,36 +252,36 @@ static DetailLayout compute_detail_layout(void) {
     float body_y = l.base.body_y;
     float body_h = l.base.body_h;
 
-    l.selected_card = (Rectangle){x0, body_y, DETAIL_LEFT_W, 196.0f};
-    l.create_card = (Rectangle){x0, body_y + 196.0f + 18.0f, DETAIL_LEFT_W, body_h - 196.0f - 18.0f};
-    l.right_card = (Rectangle){x0 + DETAIL_LEFT_W + COLUMN_GAP, body_y,
-                               l.base.cw - DETAIL_LEFT_W - COLUMN_GAP, body_h};
+    l.selected_card = (Rectangle){x0, body_y, DETAIL_LEFT_W, SELECTED_CARD_H};
+    l.create_card = (Rectangle){x0, body_y + SELECTED_CARD_H + CARD_GAP, DETAIL_LEFT_W,
+                                body_h - SELECTED_CARD_H - CARD_GAP};
 
-    l.project_list = (Rectangle){l.right_card.x + 26.0f, l.right_card.y + 96.0f,
-                                 l.right_card.width - 52.0f - 8.0f, l.right_card.height - 96.0f - 22.0f};
+    float right_x = x0 + DETAIL_LEFT_W + COLUMN_GAP;
+    float right_w = l.base.cw - DETAIL_LEFT_W - COLUMN_GAP;
+    l.right_panel = (Rectangle){right_x, body_y + LIST_HEADER_H, right_w, body_h - LIST_HEADER_H};
+    l.project_list = (Rectangle){l.right_panel.x + 2.0f, l.right_panel.y + TOP_INSET,
+                                 l.right_panel.width - 4.0f, l.right_panel.height - TOP_INSET - FOOTER_H};
 
-    l.input_rect = (Rectangle){l.create_card.x + 24.0f, l.create_card.y + 152.0f, 292.0f, 48.0f};
-    l.create_btn = (Rectangle){l.create_card.x + 24.0f,
-                                l.create_card.y + l.create_card.height - 22.0f - 50.0f, 292.0f, 50.0f};
+    l.input_rect = (Rectangle){l.create_card.x + 22.0f, l.create_card.y + 148.0f, 288.0f, 46.0f};
+    l.create_btn = (Rectangle){l.create_card.x + 22.0f,
+                                l.create_card.y + l.create_card.height - 20.0f - 48.0f, 288.0f, 48.0f};
     l.open_btn = (Rectangle){l.selected_card.x + 22.0f,
-                              l.selected_card.y + l.selected_card.height - 22.0f - 50.0f, 296.0f, 50.0f};
+                              l.selected_card.y + l.selected_card.height - 20.0f - 48.0f, 288.0f, 48.0f};
     return l;
 }
 
 static void ensure_project_visible(App *app, int index) {
     if (index < 0 || index >= app->projects.count) return;
     DetailLayout l = compute_detail_layout();
-    const float row_h = 68.0f;
-    const float gap = 10.0f;
 
-    float top = (float)index * (row_h + gap);
-    float bottom = top + row_h;
+    float top = (float)index * PROJECT_ROW_H;
+    float bottom = top + PROJECT_ROW_H;
     if (top < app->project_scroll_target) app->project_scroll_target = top;
     if (bottom > app->project_scroll_target + l.project_list.height) {
         app->project_scroll_target = bottom - l.project_list.height;
     }
 
-    float content_h = (float)app->projects.count * (row_h + gap) - gap;
+    float content_h = (float)app->projects.count * PROJECT_ROW_H;
     float max_scroll = fmaxf(0.0f, content_h - l.project_list.height);
     if (app->project_scroll_target > max_scroll) app->project_scroll_target = max_scroll;
     if (app->project_scroll_target < 0.0f) app->project_scroll_target = 0.0f;
@@ -313,7 +334,6 @@ static void remove_directory_at(App *app, int index) {
     }
 }
 
-/* Rescans the active directory. Returns false when it cannot be read. */
 static bool scan_active_directory(App *app) {
     if (app->active_dir < 0 || app->active_dir >= app->store.count) return false;
     ProjectDirectory *dir = &app->store.items[app->active_dir];
@@ -351,7 +371,6 @@ static bool open_directory(App *app, int index) {
     app->input[0] = '\0';
     app->input_error[0] = '\0';
     app->input_focused = false;
-    app->caret_blink = 0.0f;
 
     if (!scan_active_directory(app)) {
         toast_showf(app, TOAST_ERROR, "Dizin okunamadı.");
@@ -384,6 +403,10 @@ static void refresh_projects_action(App *app) {
 
     if (scan_active_directory(app)) {
         app->selected_project = selected_name[0] != '\0' ? find_project_index(app, selected_name) : -1;
+        if (app->projects.count == 0) {
+            app->project_scroll = 0.0f;
+            app->project_scroll_target = 0.0f;
+        }
         toast_showf(app, TOAST_INFO, "Proje listesi yenilendi.");
     } else {
         toast_showf(app, TOAST_ERROR, "Dizin bulunamadı veya okunamadı.");
@@ -451,7 +474,6 @@ static void create_project_action(App *app) {
         return;
     }
 
-    /* The folder now exists: clear the form, select the new project and rescan. */
     app->input[0] = '\0';
     app->input_error[0] = '\0';
     app->input_focused = false;
@@ -555,281 +577,333 @@ static void handle_text_input(App *app) {
 /* ------------------------------------------------------------------------- */
 
 static void draw_background(void) {
-    float w = (float)GetScreenWidth();
-    float h = (float)GetScreenHeight();
-    DrawRectangleGradientV(0, 0, (int)w, (int)h, THEME.bg_top, THEME.bg_bottom);
-    DrawCircleGradient((int)(w * 0.84f), (int)(-60.0f), 470.0f, (Color){99, 102, 241, 40},
-                       (Color){99, 102, 241, 0});
-    DrawCircleGradient((int)(w * 0.03f), (int)(h + 80.0f), 430.0f, (Color){45, 212, 191, 22},
-                       (Color){45, 212, 191, 0});
+    int w = GetScreenWidth();
+    int h = GetScreenHeight();
+    DrawRectangle(0, 0, w, h, THEME.paper);
+    /* Drafting-paper dots: subtle character in the gutters and masthead. */
+    for (int y = 14; y < h; y += 24) {
+        for (int x = 14; x < w; x += 24) {
+            DrawRectangle(x, y, 2, 2, THEME.dot);
+        }
+    }
 }
 
-static void draw_app_logo(const UiFonts *fonts, Rectangle logo) {
-    ui_rect((Rectangle){logo.x, logo.y + 6.0f, logo.width, logo.height}, 15.0f, ColorAlpha(BLACK, 0.28f));
-    ui_icon_tile(logo, 15.0f, THEME.accent, ColorAlpha(THEME.white, 0.14f), 1.0f, UI_ICON_CODE, 25.0f,
-                 THEME.white);
-    /* Small finishing highlight on the top-left edge. */
-    (void)fonts;
+static void draw_masthead_hairline(const BaseMetrics *b) {
+    ui_divider(b->x0, 64.0f, b->cw, THEME.line);
+    DrawRectangle((int)b->x0, 63, 28, 3, THEME.orange);
 }
 
-static void draw_top_bar_brand(const App *app, const BaseMetrics *b) {
-    Rectangle logo = {b->x0, 28.0f, 48.0f, 48.0f};
-    draw_app_logo(&app->fonts, logo);
-    ui_draw_text(&app->fonts, UI_FONT_BOLD_28, "Proje Oluşturucu", b->x0 + 64.0f, 24.0f, THEME.text);
-    ui_draw_text(&app->fonts, UI_FONT_REG_14, "Dizinlerini yönet, projelerini VS Code ile aç.",
-                 b->x0 + 65.0f, 59.0f, THEME.text_muted);
-    ui_divider(b->x0, 102.0f, b->cw, ColorAlpha(THEME.border, 0.55f));
+static void draw_brand_block(const App *app, const BaseMetrics *b, float *brand_end_x) {
+    Rectangle logo = {b->x0, 18.0f, 30.0f, 30.0f};
+    ui_logo_mark(logo);
+
+    float brand_x = b->x0 + 42.0f;
+    float brand_y = ui_font_line_center_y(&app->fonts, UI_FONT_SEMI_20, 33.0f);
+    float brand_w = ui_draw_text(&app->fonts, UI_FONT_SEMI_20, "Proje Oluşturucu", brand_x, brand_y, THEME.ink);
+    if (brand_end_x != NULL) *brand_end_x = brand_x + brand_w;
+}
+
+static void draw_version_tag(const App *app, float right_x) {
+    const char *tag = "v1.1";
+    float w = ui_text_w(&app->fonts, UI_FONT_MONO_11, tag) + 14.0f;
+    Rectangle rec = {right_x - w, 22.0f, w, 22.0f};
+    ui_rect(rec, 4.0f, ColorAlpha(THEME.ink, 0.045f));
+    ui_rect_outline(rec, 4.0f, 1.0f, THEME.line_strong);
+    ui_draw_text_centered(&app->fonts, UI_FONT_MONO_11, tag, rec.x + rec.width * 0.5f,
+                          ui_font_line_center_y(&app->fonts, UI_FONT_MONO_11, 33.0f), THEME.muted);
+
+    /* Small orange square + "YEREL" marker left of the version tag. */
+    float label_w = ui_text_w_spaced(&app->fonts, UI_FONT_MONO_SEMI_12, "YEREL", 0.6f);
+    float cx = rec.x - 18.0f;
+    ui_draw_text_right_spaced(&app->fonts, UI_FONT_MONO_SEMI_12, "YEREL", cx, ui_font_line_center_y(&app->fonts, UI_FONT_MONO_SEMI_12, 33.0f),
+                              0.6f, THEME.muted);
+    DrawRectangle((int)(cx - label_w - 13.0f), 30, 6, 6, THEME.orange);
+}
+
+static void draw_masthead_main(const App *app, const BaseMetrics *b) {
+    draw_brand_block(app, b, NULL);
+    draw_version_tag(app, b->x0 + b->cw);
+    draw_masthead_hairline(b);
+}
+
+static void draw_right_marker_label(const App *app, float right_x, float center_y, const char *text,
+                                    Color marker, Color text_color) {
+    float tw = ui_text_w_spaced(&app->fonts, UI_FONT_MONO_SEMI_12, text, 0.6f);
+    float x = right_x - tw;
+    DrawRectangle((int)roundf(x - 15.0f), (int)roundf(center_y - 3.0f), 6, 6, marker);
+    ui_draw_text_spaced(&app->fonts, UI_FONT_MONO_SEMI_12, text, x,
+                        ui_font_line_center_y(&app->fonts, UI_FONT_MONO_SEMI_12, center_y), 0.6f, text_color);
 }
 
 static void draw_toast(const App *app) {
     const Toast *t = &app->toast;
     if (t->timer <= 0.0f || t->message[0] == '\0') return;
 
-    float alpha = t->timer / 0.30f;
+    float alpha = t->timer / 0.28f;
     if (alpha > 1.0f) alpha = 1.0f;
     if (alpha <= 0.0f) return;
 
     float w = (float)GetScreenWidth();
     float h = (float)GetScreenHeight();
 
-    float text_w = ui_text_w(&app->fonts, UI_FONT_SEMI_14, t->message);
-    float box_w = text_w + 72.0f;
+    const char *label = toast_label(t->kind);
+    float label_w = ui_text_w_spaced(&app->fonts, UI_FONT_MONO_SEMI_12, label, 0.5f);
+    float msg_w = ui_text_w(&app->fonts, UI_FONT_SANS_14, t->message);
+    float box_w = 24.0f + label_w + 16.0f + msg_w + 24.0f;
     if (box_w < 300.0f) box_w = 300.0f;
-    if (box_w > 800.0f) box_w = 800.0f;
-    float box_h = 50.0f;
+    if (box_w > 840.0f) box_w = 840.0f;
+    float box_h = 46.0f;
     float x = (w - box_w) * 0.5f;
-    float y = h - 76.0f + (1.0f - alpha) * 10.0f;
+    float y = h - 72.0f + (1.0f - alpha) * 10.0f;
+    Rectangle box = {x, y, box_w, box_h};
 
-    Color accent = toast_color(t->kind);
-    ui_rect((Rectangle){x, y + 6.0f, box_w, box_h}, 16.0f, ColorAlpha(BLACK, 0.32f * alpha));
-    ui_rect((Rectangle){x, y, box_w, box_h}, 16.0f, (Color){14, 22, 41, (unsigned char)(247.0f * alpha)});
-    ui_rect_outline((Rectangle){x, y, box_w, box_h}, 16.0f, 1.2f, ColorAlpha(accent, 0.60f * alpha));
+    Color accent = toast_accent(t->kind);
+    ui_rect((Rectangle){box.x, box.y + 4.0f, box.width, box.height}, 8.0f, ColorAlpha(THEME.ink, 0.22f * alpha));
+    ui_rect(box, 8.0f, (Color){THEME.ink.r, THEME.ink.g, THEME.ink.b, (unsigned char)(250.0f * alpha)});
+    ui_rect_outline(box, 8.0f, 1.0f, ColorAlpha(THEME.white, 0.08f * alpha));
 
-    DrawCircleV((Vector2){x + 26.0f, y + box_h * 0.5f}, 5.0f, ColorAlpha(accent, alpha));
-    float text_y = ui_font_line_center_y(&app->fonts, UI_FONT_SEMI_14, y + box_h * 0.5f);
-    ui_draw_text_ellipsis(&app->fonts, UI_FONT_SEMI_14, t->message, x + 42.0f, text_y, box_w - 64.0f,
-                          ColorAlpha(THEME.text, alpha));
+    /* Accent tick + kind label + message, like a tiny status line. */
+    ui_rect((Rectangle){box.x + 12.0f, box.y + 14.0f, 3.0f, box.height - 28.0f}, 1.5f, ColorAlpha(accent, alpha));
+    float cy = box.y + box.height * 0.5f;
+    ui_draw_text_spaced(&app->fonts, UI_FONT_MONO_SEMI_12, label, box.x + 24.0f,
+                        ui_font_line_center_y(&app->fonts, UI_FONT_MONO_SEMI_12, cy), 0.5f, ColorAlpha(accent, alpha));
+    float msg_x = box.x + 24.0f + label_w + 16.0f;
+    float msg_max = box.x + box.width - 24.0f - msg_x;
+    ui_draw_text_ellipsis(&app->fonts, UI_FONT_SANS_14, t->message, msg_x,
+                          ui_font_line_center_y(&app->fonts, UI_FONT_SANS_14, cy), msg_max,
+                          ColorAlpha(THEME.paper, alpha));
 }
 
 /* ------------------------------------------------------------------------- */
 /* Main screen                                                               */
 /* ------------------------------------------------------------------------- */
 
-static void draw_stat_card(const UiFonts *fonts, Rectangle rec, int value, const char *label) {
-    ui_rect(rec, 14.0f, THEME.panel_alt);
-    ui_rect_outline(rec, 14.0f, 1.0f, THEME.border_soft);
+static void draw_ledger_row(const App *app, float px, float right_x, float top, float h, const char *label,
+                            int value) {
+    const UiFonts *fonts = &app->fonts;
+    float cy = top + h * 0.5f;
+    ui_draw_text_spaced(fonts, UI_FONT_MONO_SEMI_12, label, px,
+                        ui_font_line_center_y(fonts, UI_FONT_MONO_SEMI_12, cy), 0.7f, THEME.muted);
     char number[24];
-    snprintf(number, sizeof(number), "%d", value);
-    ui_draw_text(fonts, UI_FONT_BOLD_28, number, rec.x + 16.0f, rec.y + 8.0f, THEME.text);
-    ui_draw_text(fonts, UI_FONT_REG_12, label, rec.x + 16.0f, rec.y + 52.0f, THEME.text_muted);
+    snprintf(number, sizeof(number), "%02d", value);
+    ui_draw_text_right(fonts, UI_FONT_MONO_22, number, right_x,
+                       ui_font_line_center_y(fonts, UI_FONT_MONO_22, cy), THEME.ink);
 }
 
-static void draw_help_step(const UiFonts *fonts, float x, float y, const char *number, const char *text) {
-    float cy = y + 9.0f;
-    DrawCircleV((Vector2){x + 11.0f, cy}, 11.0f, ColorAlpha(THEME.accent, 0.22f));
-    char num[4];
-    snprintf(num, sizeof(num), "%s", number);
-    float nw = ui_text_w(fonts, UI_FONT_SEMI_12, num);
-    ui_draw_text(fonts, UI_FONT_SEMI_12, num, x + 11.0f - nw * 0.5f,
-                 ui_font_line_center_y(fonts, UI_FONT_SEMI_12, cy), THEME.accent_light);
-    ui_draw_text(fonts, UI_FONT_REG_14, text, x + 32.0f,
-                 ui_font_line_center_y(fonts, UI_FONT_REG_14, cy), THEME.text_muted);
+static void draw_flow_step(const App *app, float px, float cy, const char *number, const char *text) {
+    const UiFonts *fonts = &app->fonts;
+    ui_draw_text(fonts, UI_FONT_MONO_11, number, px, ui_font_line_center_y(fonts, UI_FONT_MONO_11, cy),
+                 THEME.orange_text);
+    ui_draw_text(fonts, UI_FONT_SANS_14, text, px + 34.0f, ui_font_line_center_y(fonts, UI_FONT_SANS_14, cy),
+                 THEME.ink_soft);
 }
 
 static void draw_main_left(App *app, const MainLayout *l) {
     const UiFonts *fonts = &app->fonts;
     Rectangle card = l->left;
-    float px = card.x + 26.0f;
-    float pw = card.width - 52.0f;
+    float px = card.x + 24.0f;
+    float inner_w = card.width - 48.0f;
+    float right_x = px + inner_w;
     float y = card.y;
 
-    ui_rect(card, 22.0f, THEME.panel);
-    ui_rect_outline(card, 22.0f, 1.0f, THEME.border_soft);
+    ui_panel(card, PANEL_RADIUS, THEME.surface, THEME.line);
 
-    ui_draw_text_spaced(fonts, UI_FONT_SEMI_12, "PROJE DİZİNİ", px, y + 26.0f, 1.2f, THEME.accent_light);
-    ui_draw_text(fonts, UI_FONT_BOLD_22, "Yeni bir dizin ekle", px, y + 46.0f, THEME.text);
-    ui_draw_text(fonts, UI_FONT_REG_14, "Bilgisayarındaki proje klasörünü", px, y + 83.0f, THEME.text_muted);
-    ui_draw_text(fonts, UI_FONT_REG_14, "seç ve çalışma alanlarına ekle.", px, y + 104.0f, THEME.text_muted);
+    ui_draw_bracket_label(fonts, px, y + 24.0f, "01", "DİZİN EKLE", THEME.orange, THEME.muted);
+    ui_draw_text(fonts, UI_FONT_SEMI_28, "Yeni dizin ekle", px, y + 46.0f, THEME.ink);
+    ui_draw_text(fonts, UI_FONT_SANS_14, "Bir proje klasörü seç,", px, y + 90.0f, THEME.muted);
+    ui_draw_text(fonts, UI_FONT_SANS_14, "içindeki projeleri tek listede topla.", px, y + 111.0f, THEME.muted);
 
-    UiButtonState add = ui_button(fonts, (Rectangle){px, y + 138.0f, pw, 56.0f}, "Proje Dizini Ekle",
-                                  UI_FONT_SEMI_16, UI_ICON_PLUS, UI_BTN_PRIMARY, true);
+    UiButtonState add = ui_button(fonts, (Rectangle){px, y + 148.0f, inner_w, 48.0f}, "Proje Dizini Ekle",
+                                  UI_FONT_SEMI_15, UI_ICON_PLUS, UI_BTN_ACCENT, true);
 
-    ui_divider(px, y + 218.0f, pw, THEME.border_soft);
+    ui_divider(px, y + 222.0f, inner_w, THEME.line);
 
     int total_projects = 0;
     for (int i = 0; i < app->store.count; i++) {
         if (app->store.items[i].project_count > 0) total_projects += app->store.items[i].project_count;
     }
-    float stat_w = (pw - 12.0f) * 0.5f;
-    draw_stat_card(fonts, (Rectangle){px, y + 234.0f, stat_w, 82.0f}, app->store.count, "Kayıtlı Dizin");
-    draw_stat_card(fonts, (Rectangle){px + stat_w + 12.0f, y + 234.0f, stat_w, 82.0f}, total_projects,
-                   "Toplam Proje");
+    draw_ledger_row(app, px, right_x, y + 232.0f, 40.0f, "KAYITLI DİZİN", app->store.count);
+    ui_divider(px, y + 273.0f, inner_w, THEME.line);
+    draw_ledger_row(app, px, right_x, y + 274.0f, 40.0f, "TOPLAM PROJE", total_projects);
+    ui_divider(px, y + 315.0f, inner_w, THEME.line);
 
-    ui_divider(px, y + 336.0f, pw, THEME.border_soft);
-    ui_draw_text(fonts, UI_FONT_SEMI_16, "Nasıl çalışır?", px, y + 354.0f, THEME.text);
-    draw_help_step(fonts, px, y + 388.0f, "1", "Proje dizinini ekle.");
-    draw_help_step(fonts, px, y + 416.0f, "2", "Dizin içindeki projeleri gör.");
-    draw_help_step(fonts, px, y + 444.0f, "3", "Proje oluştur ya da Code ile aç.");
+    ui_draw_text_spaced(fonts, UI_FONT_MONO_SEMI_12, "AKIŞ", px, y + 334.0f, 0.7f, THEME.faint);
+    draw_flow_step(app, px, y + 368.0f, "01", "Dizin ekle");
+    draw_flow_step(app, px, y + 396.0f, "02", "Projeyi seç");
+    draw_flow_step(app, px, y + 424.0f, "03", "Code ile aç");
 
-    float footer_cy = card.y + card.height - 32.0f;
-    ui_icon(UI_ICON_CHECK, (Vector2){px + 7.0f, footer_cy}, 13.0f, THEME.accent_light);
-    ui_draw_text(fonts, UI_FONT_REG_12, "Dizinler otomatik olarak kaydedilir.", px + 22.0f,
-                 ui_font_line_center_y(fonts, UI_FONT_REG_12, footer_cy), THEME.text_faint);
+    /* Pinned note: reads like a manual footnote, not a marketing card. */
+    Rectangle note = {px, card.y + card.height - 24.0f - 68.0f, inner_w, 68.0f};
+    ui_rect(note, 4.0f, THEME.paper_2);
+    ui_rect((Rectangle){note.x, note.y + 12.0f, 3.0f, note.height - 24.0f}, 1.5f, THEME.orange);
+    ui_draw_text_spaced(fonts, UI_FONT_MONO_SEMI_12, "NOT", note.x + 14.0f, note.y + 9.0f, 0.6f, THEME.orange_text);
+    ui_draw_text(fonts, UI_FONT_SANS_13, "Kaldır yalnızca listeden çıkarır;", note.x + 14.0f, note.y + 28.0f,
+                 THEME.ink_soft);
+    ui_draw_text(fonts, UI_FONT_SANS_13, "klasör diskte kalır.", note.x + 14.0f, note.y + 45.0f, THEME.ink_soft);
 
     if (add.clicked) add_directory_interactive(app);
 }
 
-static void draw_count_badge(const UiFonts *fonts, Rectangle rec, const char *text, bool accent_style) {
-    if (accent_style) {
-        ui_rect(rec, rec.height * 0.5f, ColorAlpha(THEME.accent, 0.15f));
-        ui_rect_outline(rec, rec.height * 0.5f, 1.0f, ColorAlpha(THEME.accent, 0.38f));
-        ui_draw_text_centered(fonts, UI_FONT_SEMI_12, text, rec.x + rec.width * 0.5f,
-                              ui_font_line_center_y(fonts, UI_FONT_SEMI_12, rec.y + rec.height * 0.5f),
-                              THEME.accent_light);
-    } else {
-        ui_rect(rec, rec.height * 0.5f, ColorAlpha(THEME.panel, 0.85f));
-        ui_rect_outline(rec, rec.height * 0.5f, 1.0f, THEME.border_soft);
-        ui_draw_text_centered(fonts, UI_FONT_SEMI_12, text, rec.x + rec.width * 0.5f,
-                              ui_font_line_center_y(fonts, UI_FONT_SEMI_12, rec.y + rec.height * 0.5f),
-                              THEME.text_muted);
-    }
+static void draw_list_header(const App *app, float x, float y, float width, const char *title,
+                             const char *subtitle, const char *count_text) {
+    const UiFonts *fonts = &app->fonts;
+    ui_draw_text(fonts, UI_FONT_SEMI_28, title, x, y + 2.0f, THEME.ink);
+    ui_draw_text(fonts, UI_FONT_SANS_14, subtitle, x, y + 41.0f, THEME.muted);
+    draw_right_marker_label(app, x + width, y + 17.0f, count_text, THEME.orange, THEME.muted);
 }
 
 static void draw_main_empty_state(App *app, const MainLayout *l) {
     const UiFonts *fonts = &app->fonts;
-    Rectangle list = l->list;
-    float cx = list.x + list.width * 0.5f;
-    float top = list.y + list.height * 0.5f - 150.0f;
+    Rectangle panel = l->right_panel;
+    float cx = panel.x + panel.width * 0.5f;
+    float content_cy = panel.y + (panel.height - FOOTER_H) * 0.5f;
+    float top = content_cy - 103.0f;
 
-    Rectangle tile = {cx - 44.0f, top, 88.0f, 88.0f};
-    ui_icon_tile(tile, 26.0f, ColorAlpha(THEME.accent, 0.14f), ColorAlpha(THEME.accent, 0.36f), 1.2f,
-                 UI_ICON_FOLDER, 40.0f, THEME.accent_light);
-    Vector2 badge = {cx + 33.0f, top + 66.0f};
-    DrawCircleV(badge, 15.0f, THEME.accent);
-    ui_icon(UI_ICON_PLUS, badge, 13.0f, THEME.white);
+    Rectangle tile = {cx - 36.0f, top, 72.0f, 72.0f};
+    ui_rect(tile, 9.0f, THEME.paper_2);
+    ui_rect_outline(tile, 9.0f, 1.0f, THEME.line_strong);
+    ui_icon(UI_ICON_FOLDER, (Vector2){tile.x + 36.0f, tile.y + 34.0f}, 30.0f, THEME.ink);
 
-    ui_draw_text_centered(fonts, UI_FONT_SEMI_18, "Henüz dizin eklenmedi", cx, top + 110.0f, THEME.text);
-    ui_draw_text_centered(fonts, UI_FONT_REG_14, "Başlamak için bir proje klasörü ekle.", cx, top + 143.0f,
-                          THEME.text_muted);
+    Rectangle badge = {tile.x + 52.0f, tile.y + 52.0f, 22.0f, 22.0f};
+    ui_rect((Rectangle){badge.x - 2.0f, badge.y - 2.0f, badge.width + 4.0f, badge.height + 4.0f}, 7.0f, THEME.surface);
+    ui_rect(badge, 5.0f, THEME.orange);
+    ui_icon(UI_ICON_PLUS, (Vector2){badge.x + 11.0f, badge.y + 11.0f}, 12.0f, THEME.ink);
 
-    UiButtonState add = ui_button(fonts, (Rectangle){cx - 104.0f, top + 190.0f, 208.0f, 48.0f}, "Dizin Ekle",
-                                  UI_FONT_SEMI_14, UI_ICON_PLUS, UI_BTN_PRIMARY, true);
+    ui_draw_text_centered(fonts, UI_FONT_SEMI_20, "Henüz dizin eklenmedi", cx, top + 96.0f, THEME.ink);
+    ui_draw_text_centered(fonts, UI_FONT_SANS_14, "Başlamak için bir proje klasörü ekle.", cx, top + 127.0f,
+                          THEME.muted);
+
+    UiButtonState add = ui_button(fonts, (Rectangle){cx - 84.0f, top + 164.0f, 168.0f, 42.0f}, "Dizin Ekle",
+                                  UI_FONT_SEMI_15, UI_ICON_PLUS, UI_BTN_SECONDARY, true);
     if (add.clicked) add_directory_interactive(app);
 }
 
-static void draw_main_right(App *app, const MainLayout *l, float dt) {
-    (void)dt;
+static void draw_main_panel(App *app, const MainLayout *l) {
     const UiFonts *fonts = &app->fonts;
-    Rectangle card = l->right;
+    Rectangle panel = l->right_panel;
     Rectangle list = l->list;
     Vector2 mouse = GetMousePosition();
     bool mouse_in_list = CheckCollisionPointRec(mouse, list);
     int n = app->store.count;
 
-    ui_rect(card, 22.0f, THEME.panel);
-    ui_rect_outline(card, 22.0f, 1.0f, THEME.border_soft);
-
-    float hx = card.x + 26.0f;
-    ui_draw_text(fonts, UI_FONT_BOLD_22, "Dizinlerim", hx, card.y + 24.0f, THEME.text);
-    ui_draw_text(fonts, UI_FONT_REG_14, "Proje klasörlerin burada listelenir.", hx, card.y + 58.0f,
-                 THEME.text_muted);
-
-    char badge_text[48];
-    snprintf(badge_text, sizeof(badge_text), "%d dizin", n);
-    float bw = ui_text_w(fonts, UI_FONT_SEMI_12, badge_text) + 28.0f;
-    draw_count_badge(fonts, (Rectangle){card.x + card.width - 26.0f - bw, card.y + 27.0f, bw, 28.0f},
-                     badge_text, true);
+    ui_panel(panel, PANEL_RADIUS, THEME.surface, THEME.line);
 
     if (n == 0) {
         draw_main_empty_state(app, l);
-        return;
-    }
+    } else {
+        float content_h = (float)n * MAIN_ROW_H;
+        float max_scroll = fmaxf(0.0f, content_h - list.height);
 
-    const float row_h = 88.0f;
-    const float row_gap = 12.0f;
-    float content_h = (float)n * row_h + (float)(n - 1) * row_gap;
-    float max_scroll = fmaxf(0.0f, content_h - list.height);
+        float wheel = GetMouseWheelMove();
+        if (mouse_in_list && wheel != 0.0f) {
+            app->main_scroll_target -= wheel * 76.0f;
+        }
+        update_scroll(&app->main_scroll, &app->main_scroll_target, GetFrameTime(), max_scroll);
 
-    float wheel = GetMouseWheelMove();
-    if (mouse_in_list && wheel != 0.0f) {
-        app->main_scroll_target -= wheel * 76.0f;
-    }
-    update_scroll(&app->main_scroll, &app->main_scroll_target, GetFrameTime(), max_scroll);
+        BeginScissorMode((int)list.x, (int)list.y, (int)list.width, (int)list.height);
 
-    BeginScissorMode((int)list.x, (int)list.y, (int)list.width, (int)list.height);
+        for (int i = 0; i < n; i++) {
+            float row_y = list.y + (float)i * MAIN_ROW_H - app->main_scroll;
+            Rectangle row = {list.x, row_y, list.width, MAIN_ROW_H};
+            if (row.y + row.height <= list.y || row.y >= list.y + list.height) continue;
 
-    for (int i = 0; i < n; i++) {
-        float row_y = list.y + (float)i * (row_h + row_gap) - app->main_scroll;
-        Rectangle row = {list.x, row_y, list.width, row_h};
-        if (row.y + row.height <= list.y || row.y >= list.y + list.height) continue;
+            const ProjectDirectory *dir = &app->store.items[i];
+            Rectangle remove_rect = {row.x + row.width - 150.0f, row.y + (MAIN_ROW_H - 30.0f) * 0.5f, 76.0f, 30.0f};
+            bool over_remove = mouse_in_list && CheckCollisionPointRec(mouse, remove_rect);
+            bool row_hover = mouse_in_list && !over_remove && CheckCollisionPointRec(mouse, row);
 
-        const ProjectDirectory *dir = &app->store.items[i];
-        Rectangle remove_rect = {row.x + row.width - 14.0f - 78.0f, row.y + (row_h - 32.0f) * 0.5f, 78.0f, 32.0f};
-        bool over_remove = mouse_in_list && CheckCollisionPointRec(mouse, remove_rect);
-        bool row_hover = mouse_in_list && !over_remove && CheckCollisionPointRec(mouse, row);
+            if (row_hover) {
+                DrawRectangleRec(row, THEME.paper_2);
+                DrawRectangle((int)row.x, (int)(row.y + 18.0f), 3, (int)(MAIN_ROW_H - 36.0f), THEME.orange);
+            }
 
-        Color fill = row_hover ? THEME.panel_hover : THEME.panel_alt;
-        Color border = row_hover ? ColorAlpha(THEME.accent, 0.62f) : THEME.border_soft;
-        ui_rect(row, 16.0f, fill);
-        ui_rect_outline(row, 16.0f, row_hover ? 1.4f : 1.0f, border);
+            /* Flat index rail, dark tile, name + mono path. */
+            char index_text[16];
+            snprintf(index_text, sizeof(index_text), "%02d", i + 1);
+            float cy = row.y + MAIN_ROW_H * 0.5f;
+            ui_draw_text(fonts, UI_FONT_MONO_11, index_text, row.x + 20.0f,
+                         ui_font_line_center_y(fonts, UI_FONT_MONO_11, cy),
+                         row_hover ? THEME.ink_soft : THEME.faint);
 
-        Rectangle tile = {row.x + 16.0f, row.y + 18.0f, 52.0f, 52.0f};
-        ui_icon_tile(tile, 14.0f, ColorAlpha(THEME.accent, row_hover ? 0.24f : 0.15f),
-                     ColorAlpha(THEME.accent, 0.34f), 1.0f, UI_ICON_FOLDER, 25.0f, THEME.accent_light);
+            Rectangle tile = {row.x + 54.0f, cy - 19.0f, 38.0f, 38.0f};
+            ui_rect(tile, 7.0f, row_hover ? THEME.orange : THEME.ink);
+            ui_icon(UI_ICON_FOLDER, (Vector2){tile.x + 19.0f, tile.y + 19.0f}, 19.0f,
+                    row_hover ? THEME.ink : THEME.paper);
 
-        char count_text[48];
-        bool missing = (dir->project_count < 0);
-        if (missing) snprintf(count_text, sizeof(count_text), "Bulunamadı");
-        else snprintf(count_text, sizeof(count_text), "%d proje", dir->project_count);
-        float pill_w = ui_text_w(fonts, UI_FONT_SEMI_12, count_text) + 24.0f;
-        Rectangle pill = {remove_rect.x - 10.0f - pill_w, row.y + (row_h - 26.0f) * 0.5f, pill_w, 26.0f};
-        if (missing) {
-            ui_rect(pill, 13.0f, ColorAlpha(THEME.danger, 0.13f));
-            ui_rect_outline(pill, 13.0f, 1.0f, ColorAlpha(THEME.danger, 0.38f));
-            ui_draw_text_centered(fonts, UI_FONT_SEMI_12, count_text, pill.x + pill.width * 0.5f,
-                                  ui_font_line_center_y(fonts, UI_FONT_SEMI_12, pill.y + pill.height * 0.5f),
-                                  THEME.danger);
-        } else {
-            draw_count_badge(fonts, pill, count_text, false);
+            float name_x = row.x + 108.0f;
+            char count_text[48];
+            bool missing = (dir->project_count < 0);
+            if (missing) snprintf(count_text, sizeof(count_text), "Bulunamadı");
+            else snprintf(count_text, sizeof(count_text), "%d proje", dir->project_count);
+            float count_w = ui_text_w(fonts, UI_FONT_MONO_12, count_text);
+            float count_right = remove_rect.x - 18.0f;
+            float name_max_w = (count_right - count_w) - 16.0f - name_x;
+
+            ui_draw_text_ellipsis(fonts, UI_FONT_MED_16, dir->name, name_x, row.y + 20.0f, name_max_w, THEME.ink);
+            ui_draw_text_ellipsis(fonts, UI_FONT_MONO_12, dir->path, name_x, row.y + 44.0f, name_max_w,
+                                  THEME.muted);
+            ui_draw_text_right(fonts, UI_FONT_MONO_12, count_text, count_right,
+                               ui_font_line_center_y(fonts, UI_FONT_MONO_12, cy),
+                               missing ? THEME.red : THEME.muted);
+
+            /* Chevron on the far right: orange when the row is live. */
+            ui_icon(UI_ICON_CHEVRON_RIGHT, (Vector2){row.x + row.width - 24.0f, cy}, 16.0f,
+                    row_hover ? THEME.orange : THEME.faint);
+
+            ui_divider(row.x + 20.0f, row.y + MAIN_ROW_H - 1.0f, row.width - 40.0f, THEME.line);
+
+            if (row_hover) SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
+
+            UiButtonState rm = ui_button(fonts, remove_rect, "Kaldır", UI_FONT_MED_13, UI_ICON_CLOSE,
+                                         UI_BTN_GHOST_DANGER, true);
+            if (rm.clicked) {
+                remove_directory_at(app, i);
+                break;
+            }
+            if (row_hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+                if (open_directory(app, i)) break;
+            }
         }
 
-        float name_x = row.x + 84.0f;
-        float name_max_w = pill.x - 14.0f - name_x;
-        ui_draw_text_ellipsis(fonts, UI_FONT_SEMI_18, dir->name, name_x, row.y + 18.5f, name_max_w,
-                              row_hover ? THEME.white : THEME.text);
-        ui_draw_text_ellipsis(fonts, UI_FONT_REG_12, dir->path, name_x, row.y + 49.0f, name_max_w,
-                              THEME.text_faint);
+        EndScissorMode();
 
-        if (row_hover) SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
-
-        UiButtonState rm = ui_button(fonts, remove_rect, "Kaldır", UI_FONT_SEMI_12, UI_ICON_CLOSE,
-                                     UI_BTN_GHOST_DANGER, true);
-        if (rm.clicked) {
-            remove_directory_at(app, i);
-            app->main_scroll_target = fminf(app->main_scroll_target, fmaxf(0.0f, (float)(n - 1) * (row_h + row_gap) - row_gap - list.height));
-            break;
-        }
-        if (row_hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-            if (open_directory(app, i)) break;
-        }
+        ui_scrollbar((Rectangle){list.x + list.width - 9.0f, list.y + 4.0f, 4.0f, list.height - 8.0f},
+                     app->main_scroll, max_scroll, content_h);
     }
 
-    EndScissorMode();
+    /* Footer strip: quiet keyboard hint on the left, autosave on the right. */
+    ui_panel_footer(panel, FOOTER_H, PANEL_RADIUS, THEME.paper_2, THEME.line);
+    float fy = panel.y + panel.height - FOOTER_H;
+    float fcy = fy + FOOTER_H * 0.5f;
+    float hx = panel.x + 18.0f;
+    hx += ui_keycap(fonts, hx, fcy, "Tıkla") + 7.0f;
+    ui_draw_text(fonts, UI_FONT_SANS_13, "Dizini aç", hx, ui_font_line_center_y(fonts, UI_FONT_SANS_13, fcy),
+                 THEME.muted);
 
-    ui_scrollbar((Rectangle){list.x + list.width + 2.0f, list.y, 6.0f, list.height}, app->main_scroll, max_scroll,
-                 list.height, content_h);
+    const char *auto_text = "Kayıtlar otomatik yapılır";
+    float auto_w = ui_text_w(fonts, UI_FONT_SANS_13, auto_text);
+    float auto_right = panel.x + panel.width - 18.0f;
+    DrawCircleV((Vector2){auto_right - auto_w - 11.0f, fcy}, 3.0f, THEME.green);
+    ui_draw_text_right(fonts, UI_FONT_SANS_13, auto_text, auto_right,
+                       ui_font_line_center_y(fonts, UI_FONT_SANS_13, fcy), THEME.muted);
+
+    ui_rect_outline(panel, PANEL_RADIUS, 1.0f, THEME.line);
 }
 
 static void frame_main(App *app, float dt) {
+    (void)dt;
     MainLayout l = compute_main_layout();
-    const MainLayout *lp = &l;
 
-    /* The list scrolls inside draw_main_right, which needs the layout pointer. */
-    draw_top_bar_brand(app, &l.base);
-    draw_main_left(app, lp);
+    draw_masthead_main(app, &l.base);
+    draw_main_left(app, &l);
 
-    /* draw_main_right uses l by value via pointer to local. */
-    draw_main_right(app, lp, dt);
+    int n = app->store.count;
+    char count_text[48];
+    snprintf(count_text, sizeof(count_text), "%02d KAYITLI DİZİN", n);
+    float rx = l.right_panel.x;
+    float rw = l.right_panel.width;
+    draw_list_header(app, rx, l.base.body_y, rw, "Dizinler", "Kayıtlı proje klasörlerin.", count_text);
+    draw_main_panel(app, &l);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -839,37 +913,38 @@ static void frame_main(App *app, float dt) {
 static void draw_input_field(App *app, Rectangle r, bool disabled) {
     const UiFonts *fonts = &app->fonts;
     bool focused = app->input_focused && !disabled;
-    bool hovered = CheckCollisionPointRec(GetMousePosition(), r);
+    Vector2 mouse = GetMousePosition();
+    bool hovered = !disabled && CheckCollisionPointRec(mouse, r);
+    if (hovered) SetMouseCursor(MOUSE_CURSOR_IBEAM);
 
-    ui_rect(r, 12.0f, THEME.input_bg);
+    ui_rect(r, 6.0f, focused ? THEME.white : (Color){246, 244, 238, 255});
     if (focused) {
-        ui_rect_outline((Rectangle){r.x - 3.0f, r.y - 3.0f, r.width + 6.0f, r.height + 6.0f}, 15.0f, 2.0f,
-                        ColorAlpha(THEME.accent, 0.24f));
+        ui_rect_outline((Rectangle){r.x - 3.0f, r.y - 3.0f, r.width + 6.0f, r.height + 6.0f}, 9.0f, 2.0f,
+                        ColorAlpha(THEME.orange, 0.24f));
     }
-    Color border = focused ? THEME.accent : (hovered ? THEME.border_strong : THEME.border);
-    ui_rect_outline(r, 12.0f, focused ? 1.6f : 1.0f, border);
+    Color border = focused ? THEME.orange : (hovered ? (Color){168, 162, 150, 255} : THEME.line_strong);
+    ui_rect_outline(r, 6.0f, focused ? 1.5f : 1.0f, border);
 
-    float clip_x = r.x + 14.0f;
-    float clip_w = r.width - 28.0f;
-    float ty = ui_font_line_center_y(fonts, UI_FONT_REG_16, r.y + r.height * 0.5f);
+    float clip_x = r.x + 13.0f;
+    float clip_w = r.width - 26.0f;
+    float ty = ui_font_line_center_y(fonts, UI_FONT_MONO_14, r.y + r.height * 0.5f);
     bool caret_on = focused && fmodf((float)GetTime(), 1.0f) < 0.55f;
+    Color caret_color = ColorAlpha(THEME.orange, 0.20f);
 
     if (app->input[0] == '\0') {
-        ui_draw_text_ellipsis(fonts, UI_FONT_REG_16, "örn. yeni-projem", clip_x, ty, clip_w, THEME.text_faint);
+        ui_draw_text_ellipsis(fonts, UI_FONT_MONO_14, "ornek-proje", clip_x, ty, clip_w, THEME.faint);
         if (caret_on) {
-            ui_rect((Rectangle){clip_x - 1.0f, r.y + 14.0f, 2.0f, r.height - 28.0f}, 1.0f,
-                    ColorAlpha(THEME.accent_light, 0.9f));
+            ui_rect((Rectangle){clip_x - 1.0f, r.y + 13.0f, 2.0f, r.height - 26.0f}, 1.0f, caret_color);
         }
         return;
     }
 
-    float tw = ui_text_w(fonts, UI_FONT_REG_16, app->input);
+    float tw = ui_text_w(fonts, UI_FONT_MONO_14, app->input);
     float offset = fmaxf(0.0f, tw - clip_w);
-    BeginScissorMode((int)(r.x + 10.0f), (int)(r.y + 2.0f), (int)(r.width - 20.0f), (int)(r.height - 4.0f));
-    ui_draw_text(fonts, UI_FONT_REG_16, app->input, clip_x - offset, ty, disabled ? THEME.text_muted : THEME.text);
+    BeginScissorMode((int)(r.x + 8.0f), (int)(r.y + 3.0f), (int)(r.width - 16.0f), (int)(r.height - 6.0f));
+    ui_draw_text(fonts, UI_FONT_MONO_14, app->input, clip_x - offset, ty, disabled ? THEME.faint : THEME.ink);
     if (caret_on) {
-        ui_rect((Rectangle){clip_x + tw - offset + 2.0f, r.y + 14.0f, 2.0f, r.height - 28.0f}, 1.0f,
-                ColorAlpha(THEME.accent_light, 0.9f));
+        ui_rect((Rectangle){clip_x + tw - offset + 2.0f, r.y + 13.0f, 2.0f, r.height - 26.0f}, 1.0f, caret_color);
     }
     EndScissorMode();
 }
@@ -880,29 +955,26 @@ static void draw_selected_card(App *app, const DetailLayout *l) {
     float px = card.x + 22.0f;
     float pw = card.width - 44.0f;
 
-    ui_rect(card, 22.0f, THEME.panel);
-    ui_rect_outline(card, 22.0f, 1.0f, THEME.border_soft);
-
-    ui_draw_text_spaced(fonts, UI_FONT_SEMI_12, "SEÇİLİ PROJE", px, card.y + 20.0f, 1.2f, THEME.accent_light);
+    ui_panel(card, PANEL_RADIUS, THEME.surface, THEME.line);
+    ui_draw_bracket_label(fonts, px, card.y + 20.0f, "01", "SEÇİLİ PROJE", THEME.orange, THEME.muted);
 
     bool has_selection = !app->detail_missing && app->selected_project >= 0 &&
                          app->selected_project < app->projects.count;
 
     if (has_selection) {
         const char *name = app->projects.names[app->selected_project];
-        ui_draw_text_ellipsis(fonts, UI_FONT_SEMI_18, name, px, card.y + 42.0f, pw, THEME.text);
+        ui_draw_text_ellipsis(fonts, UI_FONT_SEMI_20, name, px, card.y + 46.0f, pw, THEME.ink);
         char path[DIR_PATH_MAX];
         const char *path_text = "Proje klasörü";
         if (active_project_path(app, app->selected_project, path, sizeof(path))) path_text = path;
-        ui_draw_text_ellipsis(fonts, UI_FONT_REG_12, path_text, px, card.y + 73.0f, pw, THEME.text_faint);
+        ui_draw_text_ellipsis(fonts, UI_FONT_MONO_12, path_text, px, card.y + 80.0f, pw, THEME.muted);
     } else {
-        ui_draw_text(fonts, UI_FONT_SEMI_18, "Henüz proje seçilmedi", px, card.y + 42.0f, THEME.text_muted);
-        ui_draw_text(fonts, UI_FONT_REG_14, "Sağdaki listeden bir proje seç veya", px, card.y + 74.0f,
-                     THEME.text_muted);
-        ui_draw_text(fonts, UI_FONT_REG_14, "yeni bir proje oluştur.", px, card.y + 95.0f, THEME.text_muted);
+        ui_draw_text(fonts, UI_FONT_MED_16, "Henüz proje seçilmedi", px, card.y + 50.0f, THEME.ink_soft);
+        ui_draw_text(fonts, UI_FONT_SANS_13, "Sağdaki listeden bir proje seç", px, card.y + 78.0f, THEME.muted);
+        ui_draw_text(fonts, UI_FONT_SANS_13, "veya yeni bir proje oluştur.", px, card.y + 96.0f, THEME.muted);
     }
 
-    UiButtonState open = ui_button(fonts, l->open_btn, "Code ile Aç", UI_FONT_SEMI_16, UI_ICON_CODE,
+    UiButtonState open = ui_button(fonts, l->open_btn, "Code ile Aç", UI_FONT_SEMI_15, UI_ICON_CODE,
                                    UI_BTN_PRIMARY, has_selection);
     if (open.clicked) open_project_action(app, app->selected_project);
 }
@@ -910,169 +982,216 @@ static void draw_selected_card(App *app, const DetailLayout *l) {
 static void draw_create_card(App *app, const DetailLayout *l) {
     const UiFonts *fonts = &app->fonts;
     Rectangle card = l->create_card;
-    float px = card.x + 24.0f;
+    Rectangle btn = l->create_btn;
+    float px = card.x + 22.0f;
+    float inner_w = card.width - 44.0f;
     float y = card.y;
     bool enabled = !app->detail_missing;
 
-    ui_rect(card, 22.0f, THEME.panel);
-    ui_rect_outline(card, 22.0f, 1.0f, THEME.border_soft);
+    ui_panel(card, PANEL_RADIUS, THEME.surface, THEME.line);
 
-    ui_draw_text_spaced(fonts, UI_FONT_SEMI_12, "YENİ PROJE", px, y + 18.0f, 1.2f, THEME.accent_light);
-    ui_draw_text(fonts, UI_FONT_BOLD_22, "Proje Oluştur", px, y + 38.0f, THEME.text);
-    ui_draw_text(fonts, UI_FONT_REG_14, "Dizin içinde yeni bir klasör oluştur,", px, y + 78.0f, THEME.text_muted);
-    ui_draw_text(fonts, UI_FONT_REG_14, "hemen VS Code ile aç.", px, y + 99.0f, THEME.text_muted);
+    ui_draw_bracket_label(fonts, px, y + 20.0f, "02", "YENİ PROJE", THEME.orange, THEME.muted);
+    ui_draw_text(fonts, UI_FONT_SEMI_20, "Proje oluştur", px, y + 42.0f, THEME.ink);
+    ui_draw_text(fonts, UI_FONT_SANS_14, "Dizin içinde yeni bir klasör açar", px, y + 76.0f, THEME.muted);
+    ui_draw_text(fonts, UI_FONT_SANS_14, "ve VS Code'u başlatır.", px, y + 97.0f, THEME.muted);
 
-    ui_draw_text(fonts, UI_FONT_SEMI_12, "Proje Adı", px, y + 132.0f, THEME.text_muted);
+    ui_draw_text_spaced(fonts, UI_FONT_MONO_SEMI_12, "PROJE ADI", px, y + 128.0f, 0.7f, THEME.muted);
     draw_input_field(app, l->input_rect, !enabled);
 
-    float msg_y = y + 209.0f;
+    float msg_y = y + 202.0f;
     if (app->input_error[0] != '\0') {
-        ui_draw_text_ellipsis(fonts, UI_FONT_REG_12, app->input_error, px, msg_y, 292.0f, THEME.danger);
+        DrawRectangle((int)px, (int)(msg_y + 5.0f), 5, 5, THEME.red);
+        ui_draw_text_ellipsis(fonts, UI_FONT_SANS_13, app->input_error, px + 12.0f, msg_y, inner_w - 12.0f,
+                              THEME.red);
     } else if (enabled) {
-        ui_draw_text(fonts, UI_FONT_REG_12, "Klasör adı bu isimle oluşturulur.", px, msg_y, THEME.text_faint);
+        ui_draw_text(fonts, UI_FONT_SANS_13, "Klasör adı bu isimle oluşturulur.", px, msg_y, THEME.faint);
     }
 
     if (enabled) {
-        const char *tip = "İpucu: Enter ile de oluşturabilirsin.";
-        float tw = ui_text_w(fonts, UI_FONT_REG_12, tip);
-        ui_draw_text(fonts, UI_FONT_REG_12, tip, px + 292.0f - tw, l->create_btn.y - 23.0f, THEME.text_faint);
+        /* Live preview of the folder that will be created. */
+        char typed[INPUT_MAX];
+        trim_copy(app->input, typed, sizeof(typed));
+        const char *leaf = typed[0] != '\0' ? typed : "yeni-proje";
+        char preview[DIR_PATH_MAX];
+        const char *dir_name = "";
+        if (app->active_dir >= 0 && app->active_dir < app->store.count) {
+            dir_name = app->store.items[app->active_dir].name;
+        }
+        snprintf(preview, sizeof(preview), "%s\\%s", dir_name, leaf);
+
+        float preview_label_y = btn.y - 80.0f;
+        ui_draw_text_spaced(fonts, UI_FONT_MONO_SEMI_12, "OLUŞTURULACAK KLASÖR", px, preview_label_y, 0.7f,
+                            THEME.faint);
+        ui_draw_text_ellipsis(fonts, UI_FONT_MONO_12, preview, px, preview_label_y + 18.0f, inner_w,
+                              typed[0] != '\0' ? THEME.ink_soft : THEME.faint);
+
+        float hint_cy = btn.y - 21.0f;
+        float hx = px;
+        hx += ui_keycap(fonts, hx, hint_cy, "Enter") + 7.0f;
+        ui_draw_text(fonts, UI_FONT_SANS_13, "ile oluştur", hx,
+                     ui_font_line_center_y(fonts, UI_FONT_SANS_13, hint_cy), THEME.faint);
     }
 
-    UiButtonState create = ui_button(fonts, l->create_btn, "Proje Oluştur", UI_FONT_SEMI_16, UI_ICON_PLUS,
-                                     UI_BTN_PRIMARY, enabled);
+    UiButtonState create = ui_button(fonts, btn, "Proje Oluştur", UI_FONT_SEMI_15, UI_ICON_PLUS, UI_BTN_ACCENT,
+                                     enabled);
     if (create.clicked) create_project_action(app);
 }
 
 static void draw_project_empty_state(App *app, const DetailLayout *l) {
     const UiFonts *fonts = &app->fonts;
-    Rectangle list = l->project_list;
-    float cx = list.x + list.width * 0.5f;
-    float top = list.y + list.height * 0.5f - 112.0f;
+    Rectangle panel = l->right_panel;
+    float cx = panel.x + panel.width * 0.5f;
+    float content_cy = panel.y + (panel.height - FOOTER_H) * 0.5f;
 
     if (app->detail_missing) {
-        Rectangle tile = {cx - 40.0f, top, 80.0f, 80.0f};
-        ui_icon_tile(tile, 24.0f, ColorAlpha(THEME.danger, 0.11f), ColorAlpha(THEME.danger, 0.32f), 1.2f,
-                     UI_ICON_CLOSE, 30.0f, THEME.danger);
-        ui_draw_text_centered(fonts, UI_FONT_SEMI_18, "Dizin bulunamadı", cx, top + 102.0f, THEME.text);
-        ui_draw_text_centered(fonts, UI_FONT_REG_14, "Bu klasör taşınmış veya silinmiş olabilir.", cx,
-                              top + 136.0f, THEME.text_muted);
-        ui_draw_text_centered(fonts, UI_FONT_REG_14, "Geri dönmek için sol üstteki Dizinler butonunu kullan.", cx,
-                              top + 158.0f, THEME.text_faint);
+        float top = content_cy - 102.0f;
+        Rectangle tile = {cx - 32.0f, top, 64.0f, 64.0f};
+        ui_rect(tile, 8.0f, THEME.paper_2);
+        ui_rect_outline(tile, 8.0f, 1.0f, THEME.line_strong);
+        ui_icon(UI_ICON_CLOSE, (Vector2){cx, top + 32.0f}, 24.0f, THEME.red);
+        ui_draw_text_centered(fonts, UI_FONT_SEMI_20, "Dizin bulunamadı", cx, top + 88.0f, THEME.ink);
+        ui_draw_text_centered(fonts, UI_FONT_SANS_14, "Bu klasör taşınmış veya silinmiş olabilir.", cx,
+                              top + 121.0f, THEME.muted);
+        ui_draw_text_centered(fonts, UI_FONT_SANS_13, "Geri dönmek için üstteki Dizinler butonunu kullan.", cx,
+                              top + 144.0f, THEME.faint);
         return;
     }
 
-    Rectangle tile = {cx - 40.0f, top, 80.0f, 80.0f};
-    ui_icon_tile(tile, 24.0f, ColorAlpha(THEME.accent, 0.13f), ColorAlpha(THEME.accent, 0.32f), 1.2f,
-                 UI_ICON_FOLDER, 36.0f, THEME.accent_light);
-    ui_draw_text_centered(fonts, UI_FONT_SEMI_18, "Bu dizinde henüz proje yok", cx, top + 102.0f, THEME.text);
-    ui_draw_text_centered(fonts, UI_FONT_REG_14, "Soldaki formu kullanarak yeni bir proje oluştur.", cx,
-                          top + 136.0f, THEME.text_muted);
+    float top = content_cy - 100.0f;
+    Rectangle tile = {cx - 32.0f, top, 64.0f, 64.0f};
+    ui_rect(tile, 8.0f, THEME.paper_2);
+    ui_rect_outline(tile, 8.0f, 1.0f, THEME.line_strong);
+    ui_icon(UI_ICON_FOLDER, (Vector2){cx, top + 31.0f}, 28.0f, THEME.ink);
+
+    Rectangle badge = {tile.x + 46.0f, tile.y + 46.0f, 20.0f, 20.0f};
+    ui_rect((Rectangle){badge.x - 2.0f, badge.y - 2.0f, badge.width + 4.0f, badge.height + 4.0f}, 6.0f, THEME.surface);
+    ui_rect(badge, 4.0f, THEME.orange);
+    ui_icon(UI_ICON_PLUS, (Vector2){badge.x + 10.0f, badge.y + 10.0f}, 11.0f, THEME.ink);
+
+    ui_draw_text_centered(fonts, UI_FONT_SEMI_20, "Bu dizinde henüz proje yok", cx, top + 88.0f, THEME.ink);
+    ui_draw_text_centered(fonts, UI_FONT_SANS_14, "Soldaki formla yeni bir proje oluştur.", cx, top + 121.0f,
+                          THEME.muted);
 }
 
-static void draw_project_card(App *app, const DetailLayout *l) {
+static void draw_project_panel(App *app, const DetailLayout *l) {
     const UiFonts *fonts = &app->fonts;
-    Rectangle card = l->right_card;
+    Rectangle panel = l->right_panel;
     Rectangle list = l->project_list;
     Vector2 mouse = GetMousePosition();
     bool mouse_in_list = CheckCollisionPointRec(mouse, list);
 
-    ui_rect(card, 22.0f, THEME.panel);
-    ui_rect_outline(card, 22.0f, 1.0f, THEME.border_soft);
-
-    float hx = card.x + 26.0f;
-    ui_draw_text(fonts, UI_FONT_BOLD_22, "Projeler", hx, card.y + 22.0f, THEME.text);
+    ui_panel(panel, PANEL_RADIUS, THEME.surface, THEME.line);
 
     int n = app->projects.count;
-    char badge_text[48];
-    snprintf(badge_text, sizeof(badge_text), "%d proje", n);
-    float bw = ui_text_w(fonts, UI_FONT_SEMI_12, badge_text) + 28.0f;
-    float title_w = ui_text_w(fonts, UI_FONT_BOLD_22, "Projeler");
-    draw_count_badge(fonts, (Rectangle){hx + title_w + 14.0f, card.y + 25.0f, bw, 26.0f}, badge_text, true);
+    bool show_list = !app->detail_missing && n > 0;
 
-    Rectangle refresh_rect = {card.x + card.width - 26.0f - 108.0f, card.y + 22.0f, 108.0f, 38.0f};
-    const char *subtitle = "Bu dizindeki klasörler proje olarak listelenir.";
-    ui_draw_text_ellipsis(fonts, UI_FONT_REG_14, subtitle, hx, card.y + 56.0f,
-                          refresh_rect.x - 16.0f - hx, THEME.text_muted);
-
-    UiButtonState refresh = ui_button(fonts, refresh_rect, "Yenile", UI_FONT_SEMI_14, UI_ICON_REFRESH,
-                                      UI_BTN_SECONDARY, true);
-    if (refresh.clicked) refresh_projects_action(app);
-
-    if (app->detail_missing || app->projects.count == 0) {
+    if (!show_list) {
         draw_project_empty_state(app, l);
-        return;
-    }
+    } else {
+        float content_h = (float)n * PROJECT_ROW_H;
+        float max_scroll = fmaxf(0.0f, content_h - list.height);
 
-    const float row_height = 68.0f;
-    const float row_gap = 10.0f;
-
-    n = app->projects.count;
-    float content_h = (float)n * row_height + (float)(n - 1) * row_gap;
-    float max_scroll = fmaxf(0.0f, content_h - list.height);
-
-    float wheel = GetMouseWheelMove();
-    if (mouse_in_list && wheel != 0.0f) {
-        app->project_scroll_target -= wheel * 68.0f;
-    }
-    update_scroll(&app->project_scroll, &app->project_scroll_target, GetFrameTime(), max_scroll);
-
-    BeginScissorMode((int)list.x, (int)list.y, (int)list.width, (int)list.height);
-
-    for (int i = 0; i < n; i++) {
-        float row_y = list.y + (float)i * (row_height + row_gap) - app->project_scroll;
-        Rectangle row = {list.x, row_y, list.width, row_height};
-        if (row.y + row.height <= list.y || row.y >= list.y + list.height) continue;
-
-        bool selected = (i == app->selected_project);
-        bool row_hover = mouse_in_list && CheckCollisionPointRec(mouse, row);
-
-        Color fill = selected ? THEME.panel_selected : (row_hover ? THEME.panel_hover : THEME.panel_alt);
-        Color border = selected ? THEME.accent : (row_hover ? ColorAlpha(THEME.accent, 0.55f) : THEME.border_soft);
-        ui_rect(row, 14.0f, fill);
-        ui_rect_outline(row, 14.0f, selected ? 1.5f : 1.0f, border);
-        if (selected) {
-            ui_rect((Rectangle){row.x + 1.5f, row.y + 20.0f, 4.0f, 28.0f}, 2.0f, THEME.accent);
+        float wheel = GetMouseWheelMove();
+        if (mouse_in_list && wheel != 0.0f) {
+            app->project_scroll_target -= wheel * 68.0f;
         }
+        update_scroll(&app->project_scroll, &app->project_scroll_target, GetFrameTime(), max_scroll);
 
-        Rectangle tile = {row.x + 18.0f, row.y + 14.0f, 40.0f, 40.0f};
-        if (selected) {
-            ui_icon_tile(tile, 11.0f, THEME.accent, ColorAlpha(THEME.white, 0.16f), 1.0f, UI_ICON_CODE, 19.0f,
-                         THEME.white);
-        } else {
-            ui_icon_tile(tile, 11.0f, ColorAlpha(THEME.accent, row_hover ? 0.22f : 0.14f),
-                         ColorAlpha(THEME.accent, 0.30f), 1.0f, UI_ICON_CODE, 19.0f, THEME.accent_light);
-        }
+        BeginScissorMode((int)list.x, (int)list.y, (int)list.width, (int)list.height);
 
-        float text_x = row.x + 72.0f;
-        float chevron_x = row.x + row.width - 26.0f;
-        float max_text_w = chevron_x - 26.0f - text_x;
-        ui_draw_text_ellipsis(fonts, UI_FONT_SEMI_16, app->projects.names[i], text_x, row.y + 12.5f, max_text_w,
-                              selected ? THEME.white : THEME.text);
-        ui_draw_text_ellipsis(fonts, UI_FONT_REG_12, selected ? "Seçili proje" : "Proje klasörü", text_x,
-                              row.y + 38.0f, max_text_w, selected ? THEME.accent_light : THEME.text_faint);
-        ui_icon(UI_ICON_CHEVRON_RIGHT, (Vector2){chevron_x, row.y + row.height * 0.5f}, 17.0f,
-                selected ? THEME.accent_light : (row_hover ? THEME.text_muted : THEME.text_faint));
+        for (int i = 0; i < n; i++) {
+            float row_y = list.y + (float)i * PROJECT_ROW_H - app->project_scroll;
+            Rectangle row = {list.x, row_y, list.width, PROJECT_ROW_H};
+            if (row.y + row.height <= list.y || row.y >= list.y + list.height) continue;
 
-        if (row_hover) SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
+            bool selected = (i == app->selected_project);
+            bool row_hover = mouse_in_list && CheckCollisionPointRec(mouse, row);
 
-        if (row_hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-            double now = GetTime();
-            bool double_click = (app->last_click_index == i && (now - app->last_click_time) < 0.35);
-            app->selected_project = i;
-            app->input_focused = false;
-            app->last_click_index = i;
-            app->last_click_time = now;
-            if (double_click) {
-                app->last_click_index = -1;
-                open_project_action(app, i);
+            Color name_color = selected ? THEME.paper : THEME.ink;
+            Color meta_color = selected ? THEME.dark_muted : THEME.faint;
+            Color index_color = selected ? THEME.orange : (row_hover ? THEME.ink_soft : THEME.faint);
+            Color tile_fill = selected ? THEME.orange : (row_hover ? THEME.ink : THEME.paper_2);
+            Color tile_border = selected ? THEME.orange_press : (row_hover ? THEME.ink : THEME.line_strong);
+            Color tile_icon = selected || row_hover ? THEME.ink : THEME.ink;
+            Color arrow_color = selected || row_hover ? THEME.orange : THEME.faint;
+
+            if (selected) {
+                DrawRectangleRec(row, THEME.ink);
+            } else if (row_hover) {
+                DrawRectangleRec(row, THEME.paper_2);
+                DrawRectangle((int)row.x, (int)(row.y + 16.0f), 3, (int)(PROJECT_ROW_H - 32.0f), THEME.orange);
+            }
+
+            float cy = row.y + PROJECT_ROW_H * 0.5f;
+
+            char index_text[16];
+            snprintf(index_text, sizeof(index_text), "%02d", i + 1);
+            ui_draw_text(fonts, UI_FONT_MONO_11, index_text, row.x + 20.0f,
+                         ui_font_line_center_y(fonts, UI_FONT_MONO_11, cy), index_color);
+
+            Rectangle tile = {row.x + 52.0f, cy - 17.0f, 34.0f, 34.0f};
+            ui_rect(tile, 6.0f, tile_fill);
+            ui_rect_outline(tile, 6.0f, 1.0f, tile_border);
+            ui_icon(UI_ICON_CODE, (Vector2){tile.x + 17.0f, tile.y + 17.0f}, 16.0f, tile_icon);
+
+            float text_x = row.x + 102.0f;
+            float chevron_x = row.x + row.width - 26.0f;
+            float max_text_w = chevron_x - 28.0f - text_x;
+            ui_draw_text_ellipsis(fonts, UI_FONT_MED_16, app->projects.names[i], text_x, row.y + 14.0f, max_text_w,
+                                  name_color);
+            ui_draw_text_ellipsis(fonts, UI_FONT_SANS_13, selected ? "Seçili proje" : "Proje klasörü", text_x,
+                                  row.y + 35.0f, max_text_w, selected ? (Color){255, 147, 104, 255} : meta_color);
+            ui_icon(UI_ICON_CHEVRON_RIGHT, (Vector2){chevron_x, cy}, 16.0f, arrow_color);
+
+            if (!selected) {
+                ui_divider(row.x + 20.0f, row.y + PROJECT_ROW_H - 1.0f, row.width - 40.0f, THEME.line);
+            }
+
+            if (row_hover) SetMouseCursor(MOUSE_CURSOR_POINTING_HAND);
+
+            if (row_hover && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+                double now = GetTime();
+                bool double_click = (app->last_click_index == i && (now - app->last_click_time) < 0.35);
+                app->selected_project = i;
+                app->input_focused = false;
+                app->last_click_index = i;
+                app->last_click_time = now;
+                if (double_click) {
+                    app->last_click_index = -1;
+                    open_project_action(app, i);
+                }
             }
         }
+
+        EndScissorMode();
+
+        ui_scrollbar((Rectangle){list.x + list.width - 9.0f, list.y + 4.0f, 4.0f, list.height - 8.0f},
+                     app->project_scroll, max_scroll, content_h);
     }
 
-    EndScissorMode();
+    /* Footer strip: keyboard hints on the left, refresh action on the right. */
+    ui_panel_footer(panel, FOOTER_H, PANEL_RADIUS, THEME.paper_2, THEME.line);
+    float fy = panel.y + panel.height - FOOTER_H;
+    float fcy = fy + FOOTER_H * 0.5f;
+    float hx = panel.x + 18.0f;
+    float text_y = ui_font_line_center_y(fonts, UI_FONT_SANS_13, fcy);
 
-    ui_scrollbar((Rectangle){list.x + list.width + 2.0f, list.y, 6.0f, list.height}, app->project_scroll,
-                 max_scroll, list.height, content_h);
+    hx += ui_keycap(fonts, hx, fcy, "\xE2\x86\x91") + 3.0f;
+    hx += ui_keycap(fonts, hx, fcy, "\xE2\x86\x93") + 8.0f;
+    hx += ui_draw_text(fonts, UI_FONT_SANS_13, "Seç", hx, text_y, THEME.muted) + 16.0f;
+
+    hx += ui_keycap(fonts, hx, fcy, "Enter") + 7.0f;
+    hx += ui_draw_text(fonts, UI_FONT_SANS_13, "Code ile aç", hx, text_y, THEME.muted) + 16.0f;
+
+    hx += ui_keycap(fonts, hx, fcy, "Esc") + 7.0f;
+    ui_draw_text(fonts, UI_FONT_SANS_13, "Geri", hx, text_y, THEME.muted);
+
+    Rectangle refresh_rect = {panel.x + panel.width - 16.0f - 86.0f, fy + (FOOTER_H - 28.0f) * 0.5f, 86.0f, 28.0f};
+    UiButtonState refresh = ui_button(fonts, refresh_rect, "Yenile", UI_FONT_MED_13, UI_ICON_REFRESH, UI_BTN_GHOST,
+                                      true);
+    if (refresh.clicked) refresh_projects_action(app);
+
+    ui_rect_outline(panel, PANEL_RADIUS, 1.0f, THEME.line);
 }
 
 static void frame_detail(App *app, float dt) {
@@ -1126,34 +1245,48 @@ static void frame_detail(App *app, float dt) {
         ensure_project_visible(app, app->selected_project);
     }
 
-    /* Header */
-    Rectangle back_rect = {l.base.x0, 32.0f, 112.0f, 42.0f};
-    UiButtonState back = ui_button(fonts, back_rect, "Dizinler", UI_FONT_SEMI_14, UI_ICON_BACK,
-                                   UI_BTN_SECONDARY, true);
-    ui_divider(l.base.x0, 102.0f, l.base.cw, ColorAlpha(THEME.border, 0.55f));
+    /* Masthead: brand / directory breadcrumb / back action. */
+    float brand_end_x = 0.0f;
+    draw_brand_block(app, &l.base, &brand_end_x);
+    float sep_x = brand_end_x + 14.0f;
+    ui_vdivider(sep_x, 22.0f, 22.0f, THEME.line_strong);
+    float crumb_x = sep_x + 14.0f;
+    Rectangle back_rect = {l.base.x0 + l.base.cw - 108.0f, 16.0f, 108.0f, 34.0f};
+    draw_masthead_hairline(&l.base);
 
-    float header_x = l.base.x0 + 112.0f + 20.0f;
-    Rectangle dir_tile = {header_x, 32.0f, 42.0f, 42.0f};
-    ui_icon_tile(dir_tile, 12.0f, ColorAlpha(THEME.accent, 0.15f), ColorAlpha(THEME.accent, 0.34f), 1.0f,
-                 UI_ICON_FOLDER, 21.0f, THEME.accent_light);
-
+    float crumb_max = back_rect.x - 18.0f - crumb_x;
+    float cy33 = 33.0f;
     if (app->active_dir >= 0 && app->active_dir < app->store.count) {
         const ProjectDirectory *dir = &app->store.items[app->active_dir];
-        float text_x = header_x + 42.0f + 14.0f;
-        float max_w = l.base.x0 + l.base.cw - 16.0f - text_x;
-        ui_draw_text_ellipsis(fonts, UI_FONT_BOLD_22, dir->name, text_x, 27.0f, max_w, THEME.text);
-        ui_draw_text_ellipsis(fonts, UI_FONT_REG_14, dir->path, text_x, 57.0f, max_w, THEME.text_muted);
+        float label_w = ui_draw_text_spaced(fonts, UI_FONT_MONO_SEMI_12, "DİZİN", crumb_x,
+                                            ui_font_line_center_y(fonts, UI_FONT_MONO_SEMI_12, cy33), 0.6f,
+                                            THEME.muted);
+        float slash_x = crumb_x + label_w + 9.0f;
+        ui_draw_text(fonts, UI_FONT_MONO_13, "/", slash_x,
+                     ui_font_line_center_y(fonts, UI_FONT_MONO_13, cy33), THEME.faint);
+        float name_x = slash_x + 14.0f;
+        ui_draw_text_ellipsis(fonts, UI_FONT_MED_14, dir->name, name_x,
+                              ui_font_line_center_y(fonts, UI_FONT_MED_14, cy33), crumb_max - (name_x - crumb_x),
+                              THEME.ink);
     }
 
+    UiButtonState back = ui_button(fonts, back_rect, "Dizinler", UI_FONT_MED_14, UI_ICON_BACK,
+                                   UI_BTN_SECONDARY, true);
     if (back.clicked) {
         leave_detail(app);
         frame_main(app, dt);
         return;
     }
 
+    int n = app->projects.count;
+    char count_text[48];
+    snprintf(count_text, sizeof(count_text), "%02d PROJE", n);
+    draw_list_header(app, l.right_panel.x, l.base.body_y, l.right_panel.width, "Projeler",
+                     "Bu dizindeki klasörler proje olarak listelenir.", count_text);
+
     draw_selected_card(app, &l);
     draw_create_card(app, &l);
-    draw_project_card(app, &l);
+    draw_project_panel(app, &l);
 }
 
 /* ------------------------------------------------------------------------- */

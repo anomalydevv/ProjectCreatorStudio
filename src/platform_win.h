@@ -42,4 +42,18 @@ bool platform_create_dir(const char *path_utf8, char *err, size_t err_size);
 /* Launches Visual Studio Code with the given folder. */
 bool platform_open_in_vscode(const char *path_utf8, char *err, size_t err_size);
 
+/* Embedded font resources compiled into the executable (see src/app.rc). */
+typedef enum PlatformFontResource {
+    PLATFORM_FONT_SANS_REGULAR = 101,
+    PLATFORM_FONT_SANS_MEDIUM = 102,
+    PLATFORM_FONT_SANS_SEMIBOLD = 103,
+    PLATFORM_FONT_MONO_REGULAR = 104,
+    PLATFORM_FONT_MONO_MEDIUM = 105,
+    PLATFORM_FONT_MONO_SEMIBOLD = 106
+} PlatformFontResource;
+
+/* Returns a pointer to the read-only font bytes embedded in the executable,
+   or NULL when the resource is unavailable (e.g. a build without app.rc). */
+const unsigned char *platform_font_resource(int resource_id, size_t *out_size);
+
 #endif /* PLATFORM_WIN_H */

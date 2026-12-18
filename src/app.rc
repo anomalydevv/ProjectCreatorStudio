@@ -1,3 +1,11 @@
 #include <windows.h>
 
 IDI_APP_ICON ICON "../assets/app.ico"
+
+/* Fonts are embedded as RCDATA so the release .exe is fully standalone. */
+FONT_SANS_REGULAR RCDATA "../assets/fonts/IBMPlexSans-Regular.ttf"
+FONT_SANS_MEDIUM RCDATA "../assets/fonts/IBMPlexSans-Medium.ttf"
+FONT_SANS_SEMIBOLD RCDATA "../assets/fonts/IBMPlexSans-SemiBold.ttf"
+FONT_MONO_REGULAR RCDATA "../assets/fonts/IBMPlexMono-Regular.ttf"
+FONT_MONO_MEDIUM RCDATA "../assets/fonts/IBMPlexMono-Medium.ttf"
+FONT_MONO_SEMIBOLD RCDATA "../assets/fonts/IBMPlexMono-SemiBold.ttf"
